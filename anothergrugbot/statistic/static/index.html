@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8"/>
+  <title>GRUG FASTAPI PRO</title>
+  <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111;
+      color: #eee;
+      overflow: hidden;
+    }
+    #topbar {
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 10px;
+      background: #181818;
+      border-bottom: 1px solid #333;
+      font-size: 13px;
+    }
+    #topbar .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button, select {
+      background: #222;
+      color: #eee;
+      border: 1px solid #444;
+      padding: 3px 7px;
+      border-radius: 3px;
+      font-size: 12px;
+    }
+    button:hover {
+      background: #333;
+      cursor: pointer;
+    }
+    #layout {
+      display: flex;
+      height: calc(100vh - 40px);
+    }
+    #left {
+      flex: 3;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px;
+    }
+    #right {
+      flex: 1.2;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 4px;
+      border-left: 1px solid #333;
+      background: #131313;
+      font-family: monospace;
+      font-size: 11px;
+      overflow-y: auto;
+    }
+    .panel {
+      background: #181818;
+      border-radius: 4px;
+      padding: 4px;
+    }
+    .panel h3, .panel h4 {
+      margin: 2px 2px 4px 2px;
+      font-size: 12px;
+    }
+    #chart, #rsi-chart, #macd-chart {
+      background: #000;
+      border-radius: 4px;
+    }
+    #chart { flex: 3; }
+    #rsi-chart { flex: 1; }
+    #macd-chart { flex: 1.2; }
+    .dom-table, .tape-table {
+      white-space: pre;
+    }
+    #grok-output {
+      white-space: pre-wrap;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+<div id="topbar">
+  <div class="group">
+    <strong>GRUG FUTURES PRO</strong>
+    <span>|</span>
+    <span id="symbol-label">MEXC Futures · BTC_USDT</span>
+  </div>
+  <div class="group">
+    <span>Timeframe:</span>
+    <select id="tf-select">
+      <option value="1m">1m</option>
+      <option value="5m">5m</option>
+      <option value="15m">15m</option>
+      <option value="30m">30m</option>
+    </select>
+
+    <span>Modo:</span>
+    <select id="mode-select">
+      <option value="1">1 - Simples</option>
+      <option value="2">2 - Multi-TF (GUI)</option>
+      <option value="3" selected>3 - Avançado (RSI/MACD)</option>
+      <option value="4">4 - Corretora PRO</option>
+    </select>
+
+    <button id="btn-long">Simular LONG</button>
+    <button id="btn-short">Simular SHORT</button>
+  </div>
+</div>
+
+<div id="layout">
+  <div id="left">
+    <div id="chart"></div>
+    <div id="rsi-chart"></div>
+    <div id="macd-chart"></div>
+  </div>
+  <div id="right">
+    <div class="panel">
+      <h3>Painel de Mercado</h3>
+      <div id="ticker-panel"></div>
+    </div>
+    <div class="panel">
+      <h3>Orderbook (DOM)</h3>
+      <div id="dom-panel" class="dom-table"></div>
+    </div>
+    <div class="panel">
+      <h3>Tape (últimos trades)</h3>
+      <div id="tape-panel" class="tape-table"></div>
+    </div>
+    <div class="panel">
+      <h3>Alertas</h3>
+      <div id="alerts-panel"></div>
+    </div>
+    <div class="panel">
+      <h3>Execuções simuladas</h3>
+      <div id="exec-log"></div>
+    </div>
+    <div class="panel">
+      <h3>Análise do Grok</h3>
+      <button id="btn-grok">Rodar Grok</button>
+      <div id="grok-output"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ===================== CHART SETUP =====================
+  const chartContainer = document.getElementById('chart');
+  const rsiContainer = document.getElementById('rsi-chart');
+  const macdContainer = document.getElementById('macd-chart');
+
+  const chart = LightweightCharts.createChart(chartContainer, {
+    layout: { background: { color: '#000000' }, textColor: '#d1d4dc' },
+    grid: { vertLines: { color: '#222' }, horzLines: { color: '#222' } },
+    timeScale: { rightOffset: 3, borderColor: '#71649C' },
+    crosshair: { mode: 0 },
+  });
+
+  const priceSeries = chart.addCandlestickSeries({
+    upColor: '#26a69a',
+    downColor: '#ef5350',
+    borderVisible: false,
+    wickUpColor: '#26a69a',
+    wickDownColor: '#ef5350',
+  });
+
+  const emaSeries = chart.addLineSeries({
+    color: '#f5b041',
+    lineWidth: 2,
+  });
+
+  const rsiChart = LightweightCharts.createChart(rsiContainer, {
+    layout: { background: { color: '#000000' }, textColor: '#d1d4dc' },
+    grid: { vertLines: { color: '#111' }, horzLines: { color: '#222' } },
+    timeScale: { visible: false },
+    rightPriceScale: { visible: true, borderColor: '#71649C' },
+  });
+  const rsiSeries = rsiChart.addLineSeries({ color: '#00e5ff', lineWidth: 1 });
+
+  const macdChart = LightweightCharts.createChart(macdContainer, {
+    layout: { background: { color: '#000000' }, textColor: '#d1d4dc' },
+    grid: { vertLines: { color: '#111' }, horzLines: { color: '#222' } },
+    timeScale: { visible: false },
+    rightPriceScale: { visible: true, borderColor: '#71649C' },
+  });
+  const macdLine = macdChart.addLineSeries({ color: '#ffa726', lineWidth: 1 });
+  const macdSignal = macdChart.addLineSeries({ color: '#42a5f5', lineWidth: 1 });
+  const macdHist = macdChart.addHistogramSeries({ color: '#bdbdbd' });
+
+  window.addEventListener('resize', () => {
+    chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
+    rsiChart.resize(rsiContainer.clientWidth, rsiContainer.clientHeight);
+    macdChart.resize(macdContainer.clientWidth, macdContainer.clientHeight);
+  });
+
+  // ===================== WEBSOCKET =====================
+
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+
+  const tfSelect = document.getElementById('tf-select');
+  const modeSelect = document.getElementById('mode-select');
+  const tickerPanel = document.getElementById('ticker-panel');
+  const domPanel = document.getElementById('dom-panel');
+  const tapePanel = document.getElementById('tape-panel');
+  const alertsPanel = document.getElementById('alerts-panel');
+  const execLog = document.getElementById('exec-log');
+  const btnLong = document.getElementById('btn-long');
+  const btnShort = document.getElementById('btn-short');
+  const btnGrok = document.getElementById('btn-grok');
+  const grokOutput = document.getElementById('grok-output');
+
+  let execLines = [];
+  let firstData = false;   // para dar fitContent na primeira leva de dados
+
+  function sendConfig() {
+    const cfg = {
+      mode: parseInt(modeSelect.value),
+      tf: tfSelect.value,
+    };
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(cfg));
+    }
+  }
+
+  tfSelect.addEventListener('change', sendConfig);
+  modeSelect.addEventListener('change', sendConfig);
+
+  ws.onopen = () => {
+    console.log('WS conectado');
+    sendConfig();
+  };
+
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    window.lastPayload = data; // debug opcional no console
+
+    // ----- candles -----
+    // garante que só usamos candles com OHLC válidos
+    const candles = (data.candles || []).filter(c =>
+      c &&
+      c.open != null && c.high != null &&
+      c.low != null && c.close != null
+    );
+
+    const priceData = candles.map(c => ({
+      time: c.time,          // segundos (já normalizados no backend)
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+    }));
+    const emaData = candles.map(c => ({ time: c.time, value: c.ema20 }));
+    const rsiData = candles.map(c => ({ time: c.time, value: c.rsi }));
+    const macdData = candles.map(c => ({ time: c.time, value: c.macd }));
+    const macdSigData = candles.map(c => ({ time: c.time, value: c.macd_sig }));
+    const macdHistData = candles.map(c => ({ time: c.time, value: c.macd_hist }));
+
+    priceSeries.setData(priceData);
+    emaSeries.setData(emaData);
+
+    const mode = data.mode || 3;
+
+    if (mode === 1) {
+      rsiSeries.setData([]);
+      macdLine.setData([]);
+      macdSignal.setData([]);
+      macdHist.setData([]);
+    } else {
+      rsiSeries.setData(rsiData);
+      macdLine.setData(macdData);
+      macdSignal.setData(macdSigData);
+      macdHist.setData(
+        macdHistData.map(d => ({ time: d.time, value: d.value }))
+      );
+    }
+
+    // Na primeira vez que vierem candles, ajusta o gráfico
+    if (!firstData && priceData.length > 0) {
+      chart.timeScale().fitContent();
+      rsiChart.timeScale().fitContent();
+      macdChart.timeScale().fitContent();
+      firstData = true;
+    }
+
+    // ----- ticker -----
+    tickerPanel.textContent = JSON.stringify(data.ticker || {}, null, 2);
+
+    // ----- DOM -----
+    const ob = data.orderbook || {};
+    const bids = ob.bids || [];
+    const asks = ob.asks || [];
+    let domText = 'Bids (price, size, num)\n';
+    bids.forEach(b => {
+      domText += `${b[0].toString().padStart(10)} | ${b[1].toString().padStart(8)} | ${b[2]}\n`;
+    });
+    domText += '\nAsks (price, size, num)\n';
+    asks.forEach(a => {
+      domText += `${a[0].toString().padStart(10)} | ${a[1].toString().padStart(8)} | ${a[2]}\n`;
+    });
+    domPanel.textContent = domText;
+
+    // ----- TAPE -----
+    const trades = data.trades || [];
+    let tapeText = '';
+    trades.forEach(tr => {
+      tapeText += `${tr.t} | p=${tr.p} v=${tr.v} O=${tr.O} M=${tr.M}\n`;
+    });
+    tapePanel.textContent = tapeText;
+
+    // ----- ALERTAS simples no front -----
+    const last = candles[candles.length - 1] || null;
+    const alerts = [];
+    if (last && last.rsi != null) {
+      if (last.rsi > 70) alerts.push('RSI > 70 (sobrecomprado)');
+      else if (last.rsi < 30) alerts.push('RSI < 30 (sobrevendido)');
+    }
+    if (!alerts.length) alerts.push('Nenhum alerta crítico agora.');
+    alertsPanel.textContent = alerts.join('\n');
+  };
+
+  // ===================== Simulação de execuções =====================
+
+  function addExec(side) {
+    const line = `[SIM] ${new Date().toISOString()} -> ${side}`;
+    execLines.unshift(line);
+    execLog.textContent = execLines.join('\n');
+  }
+
+  btnLong.addEventListener('click', () => addExec('LONG'));
+  btnShort.addEventListener('click', () => addExec('SHORT'));
+
+  // ===================== GROK BUTTON =====================
+
+  btnGrok.addEventListener('click', async () => {
+    grokOutput.textContent = 'Grok pensando...';
+    try {
+      const tf = tfSelect.value;
+      const res = await fetch(`/grok?tf=${encodeURIComponent(tf)}`);
+      const js = await res.json();
+      grokOutput.textContent = js.text;
+    } catch (e) {
+      grokOutput.textContent = 'Erro ao chamar Grok: ' + e;
+    }
+  });
+</script>
+</body>
+</html>
